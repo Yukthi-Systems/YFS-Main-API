@@ -1,22 +1,24 @@
 services:
-  rust-api-template:
-    image: neko7nik/rust-api-template:latest
-    container_name: rust-api-template
-
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
+  yfs-main-api:
+    image: rjyspl/yfs-main-api:latest
+    container_name: yfs-main-api
 
     environment:
       # Logging and Runtime
-      - ENABLE_LOGGING=True
-      - RUST_LOG=rust_api=TRACE
-      - API_WORKERS_COUNT=4
+      - ENABLE_LOGGING=<ENABLE_LOGGING>
+      - RUST_LOG=rust_api=<LOG_LEVEL>
+      - API_WORKERS_COUNT=<NUMBER_OF_WORKERS>
+      - ALLOWED_ORIGINS=<YOUR_ALLOWED_ORIGINS>,<YOUR_ALLOWED_ORIGINS_2>
+      - SELF_API_KEY=<SELF_API_KEY>
+      - FILE_STORE_API_KEY=<FILE_STORE_API_KEY>
+      - SSO_API_URL=<SSO_API_URL>
+      - SSO_API_KEY=<SSO_API_KEY>
+      - MAX_INSTANT_DOWNLOAD_SIZE=<MAX_INSTANT_DOWNLOAD_SIZE>
+      - DOWNLOAD_MANAGER_API_URL=<DOWNLOAD_MANAGER_API_URL>
+      - DOWNLOAD_MANAGER_API_KEY=<DOWNLOAD_MANAGER_API_KEY>
 
       # PostgreSQL Database
-      - POSTGRES_DB_URL=postgres://user:password@db.nekonik.com:5432/nekonik
+      - POSTGRES_DB_URL=postgres://my_user:Password@rust-api-postgres:5432/yfs
       - PG_CONN_TIMEOUT=<PG_CONN_TIMEOUT>
       - PG_POOL_MAX_SIZE=<PG_POOL_MAX_SIZE>
       - PG_POOL_WAIT_TIMEOUT=<PG_POOL_WAIT_TIMEOUT>
@@ -24,16 +26,8 @@ services:
       - PG_POOL_RECYCLE_TIMEOUT=<PG_POOL_RECYCLE_TIMEOUT>
       - PG_POOL_WARM_POOL=<PG_POOL_WARM_POOL>
       - PG_POOL_WARM_POOL_SIZE=<PG_POOL_WARM_POOL_SIZE>
-      # SSL (PostgreSQL Secure Sockets Layer Configuration)
-      - PG_SSL_ACCEPT_INVALID_CERTS=<PG_SSL_ACCEPT_INVALID_CERTS>
-      - PG_SSL_ACCEPT_INVALID_HOSTNAMES=<PG_SSL_ACCEPT_INVALID_HOSTNAMES>
-      - PG_SSL_ROOT_CERT_PATH=<PG_SSL_ROOT_CERT_PATH>
 
-      # In-Memory Cache (Moka)
-      - CACHE_SIZE=1000
-      - CACHE_EXPIRATION_TIME=300
-
-      # Redis Configuration
+      # Redis Cache
       - REDIS_URL=redis://rust-api-redis:6379
 
       # RMQ Message Queue
@@ -42,17 +36,10 @@ services:
       - RABBITMQ_PASSWORD=<RABBITMQ_PASSWORD>
       - RABBITMQ_VIRTUAL_HOST=<RABBITMQ_VIRTUAL_HOST>
       - RABBITMQ_EXCHANGE_NAME=amq.default
-      - RABBITMQ_MAILBOX_MANAGER_QUEUE=<RABBITMQ_MAILBOX_MANAGER_QUEUE>
-
-      # Self API Configuration
-      - ALLOWED_ORIGINS=<ALLOWED_ORIGINS_LIST>
-      - SELF_API_KEY=<SELF_API_KEY>
-
-    volumes:
-      - /ca.crt:/ca.crt:ro
+      - RABBITMQ_ROUTING_KEY=<RABBITMQ_ROUTING_KEY>
 
     networks:
-      - nik-api-network
+      - yfs-network
 
     ports:
       - "127.0.0.1:8686:8686"
@@ -61,5 +48,5 @@ services:
 
 
 networks:
-  nik-api-network:
+  yfs-network:
     external: true

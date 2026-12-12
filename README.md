@@ -1,4 +1,9 @@
-# Rust API Template
+# YFS Main API
+
+Yukthi File Service - Main Operations API
+
+
+## Rust API Template
 
 A small Actix Web application template with PostgreSQL, Redis, in-memory caching, session-based auth, and a sample notes API. It is designed as a starter for backend services that need connection pooling, cache checks, and a simple route layout.
 

@@ -1,2 +1,3 @@
-pub mod redis_cache;
-pub mod moka_cache;
+pub mod handler;
+
+// TODO: Add a cache Macro like #[cached] to automatically cache function results
