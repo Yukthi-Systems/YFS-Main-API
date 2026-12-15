@@ -75,8 +75,7 @@ pub async fn create_user_session(db_pool: &PgPool, user_session: &SessionUser) -
             VALUES ($1, $2, $3, 0)
             ON CONFLICT (user_id) DO UPDATE
             SET
-                quota_allocated_bytes = EXCLUDED.quota_allocated_bytes,
-                used_storage_bytes = EXCLUDED.used_storage_bytes
+                quota_allocated_bytes = EXCLUDED.quota_allocated_bytes
             "#,
             &[
                 &user_session.user_id,
