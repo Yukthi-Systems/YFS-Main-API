@@ -4,7 +4,7 @@ use crate::handlers::access::{authorize_file_access, authorize_folder_access, Sh
 use actix_web::{HttpMessage, HttpRequest, HttpResponse, delete, patch, post, put, web};
 use crate::models::files::{FileOpsCallBack, FileOpsRequest, FileOpsType, FileLocation};
 use crate::handlers::deletion::{delete_file_and_versions, delete_file_version};
-use crate::database::user::{select_server_with_enough_quota, update_quota};
+use crate::database::user::{select_server_with_enough_quota, update_quota, has_enough_quota};
 use crate::models::user::{SessionUser, PublicSessionUser};
 use crate::database::folders::is_folder_under_parent;
 use crate::models::errors::{ApiResponse, AppError};
@@ -1024,73 +1024,65 @@ pub async fn public_request_file_upload(request: HttpRequest, file_request: web:
     }
     let shared_folder_id = session_user.share_folder_target_id.unwrap();    // Safe to unwrap as we have already checked for None
 
-    let operation_type = FileOpsType::Upload;
+      let operation_type = FileOpsType::Upload;
+    file_request.validate(&operation_type, true)?;
 
-    // Validate the file operation request
-    file_request.validate(&operation_type, true)?;  // Public file deletion always requires file versioning to be enabled
-    // TODO: Validate the user's quota before allowing the file upload
-    // session_user.validate_quota(&state.pg_pool, file_request.expected_file_size).await?;
+    let expected_size = file_request.expected_file_size as i64;
+    if expected_size < 0 {
+        return Err(AppError::BadRequest("Invalid file size".into()));
+    }
 
-    // File ID should be provided for delete operations
-    let file_id = file_request.file_id.unwrap_or_else(|| Uuid::new_v4());
+    // New file gets a fresh ID; a new version reuses the given one
+    let file_id = file_request.file_id.unwrap_or_else(Uuid::new_v4);
 
-    // Check if the shared folder is under the specified shared folder
     if !is_folder_under_parent(&state.pg_pool, &file_request.folder_id, &shared_folder_id).await? {
         return Err(AppError::BadRequest("The requested folder is not under the specified shared folder".into()));
     }
 
-    // Check file access permissions for the requested file
-    let file_access = authorize_file_access(
-        &state.pg_pool,
-        &session_user.created_by,
-        &file_request.folder_id,
-        &file_id,
-        None,
-        None,
-    ).await?;
-
-    // Validate the file operation against the current file information
-    file_request.validate_against_info(&operation_type, &file_access.file_info)?;
-
-    if file_request.file_id.is_some() {
-        // This is not the first version upload operation
-        // Just mark the file as locked
-        lock_base_file_entry(
-            &state.pg_pool,
-            &file_request.folder_id,
-            &file_access.owner_user_id,
-            &file_id,
-            true
+    // 1. Resolve the owner (no writes yet)
+    let file_owner_id = if let Some(existing_id) = file_request.file_id {
+        let file_access = authorize_file_access(
+            &state.pg_pool, &session_user.created_by,
+            &file_request.folder_id, &existing_id, None, None,
         ).await?;
+        file_request.validate_against_info(&operation_type, &file_access.file_info)?;
+        file_access.owner_user_id
     } else {
-        // Create the file and lock it for the first version upload operation
+        authorize_folder_access(
+            &state.pg_pool, &session_user.created_by,
+            &file_request.folder_id, None, None,
+        ).await?.owner_user_id
+    };
+
+    // 2. Check the OWNER's quota
+    if !has_enough_quota(&state.pg_pool, &file_owner_id, expected_size).await? {
+        return Err(AppError::Unprocessable("The folder owner's storage is full".into()));
+    }
+
+    // 3. Pick a server before writing anything
+    let server_info = select_server_with_enough_quota(
+        &state.pg_pool, &session_user.organization_id, expected_size,
+    ).await?
+    .ok_or_else(|| AppError::Unprocessable(
+        "No server with enough quota available, please contact the administrator".into(),
+    ))?;
+
+    // 4. Only now create or lock the file entry
+    if file_request.file_id.is_some() {
+        lock_base_file_entry(&state.pg_pool, &file_request.folder_id, &file_owner_id, &file_id, true).await?;
+    } else {
         create_base_file_entry(
-            &state.pg_pool,
-            &file_id,
-            &file_request.folder_id,
-            &file_access.owner_user_id,
-            &file_request.file_name,
-            &file_request.file_info,
-            true
+            &state.pg_pool, &file_id, &file_request.folder_id, &file_owner_id,
+            &file_request.file_name, &file_request.file_info, true,
         ).await?;
     }
 
-    // Check quota for upload, see if the server has enough storage or not
-    let server_info = select_server_with_enough_quota(
-        &state.pg_pool,
-        &session_user.organization_id,
-        file_request.expected_file_size as i64
-    ).await?;
-    if server_info.is_none() {
-        return Err(AppError::Unprocessable("No server with enough quota available, please contact the administrator".into()));
-    }
-    let server_info = server_info.unwrap();
 
     // Build the file location URL for the storage server
     let file_location = build_file_location(
         BASE_FOLDER_PATH,
         &session_user.organization_id,
-        &file_access.owner_user_id,
+        &file_owner_id,
         &file_id,
         file_request.file_version
     );
@@ -1100,7 +1092,7 @@ pub async fn public_request_file_upload(request: HttpRequest, file_request: web:
         hosted_at: server_info.host_address.clone(),
     };
 
-    let file_storage_api = file_request.generate_api_struct(file_location_struct, file_access.owner_user_id, file_id);
+    let file_storage_api = file_request.generate_api_struct(file_location_struct, file_owner_id, file_id);
 
     // Generate an upload session for the file with the storage server
     let upload_session_response = generate_upload_sessions(

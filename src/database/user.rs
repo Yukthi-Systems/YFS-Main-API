@@ -280,6 +280,26 @@ pub async fn get_user_quota_by_id(db_pool: &PgPool, user_id: &Uuid) -> Result<Us
     Ok(UserQuota::from(row))
 }
 
+pub async fn has_enough_quota(db_pool: &PgPool, user_id: &Uuid, required_bytes: i64) -> Result<bool, AppError> {
+    let client = db_pool.get().await?;
+
+    let row = client
+        .query_one(
+            r#"
+            SELECT EXISTS (
+                SELECT 1
+                FROM user_quotas
+                WHERE user_id = $1
+                  AND used_storage_bytes + $2 <= quota_allocated_bytes
+            )
+            "#,
+            &[user_id, &required_bytes],
+        )
+        .await?;
+
+    Ok(row.get(0))
+}
+
 
 pub async fn recalculate_user_quota(db_pool: &PgPool, user_id: &Uuid) -> Result<UserQuota, AppError> {
     let client = db_pool.get().await?;
