@@ -307,29 +307,23 @@ pub async fn recalculate_user_quota(db_pool: &PgPool, user_id: &Uuid) -> Result<
     let row = client
         .query_one(
             r#"
-            INSERT INTO user_quotas (
-                user_id,
-                used_storage_bytes,
-                used_file_count
-            )
-            SELECT
-                u.user_id,
-                COALESCE(SUM(fv.file_size), 0)::BIGINT AS used_storage_bytes,
-                COUNT(fv.file_version)::INT AS used_file_count
-            FROM users u
-            LEFT JOIN files f
-                ON f.user_id = u.user_id
-            LEFT JOIN file_versions fv
-                ON fv.file_id = f.file_id
-            WHERE u.user_id = $1
-            GROUP BY u.user_id
-            ON CONFLICT (user_id) DO UPDATE
+            UPDATE user_quotas uq
             SET
-                used_storage_bytes = EXCLUDED.used_storage_bytes,
-                used_file_count = EXCLUDED.used_file_count
+                used_storage_bytes = t.used_storage_bytes,
+                used_file_count = t.used_file_count
+            FROM (
+                SELECT
+                    COALESCE(SUM(fv.file_size), 0)::BIGINT AS used_storage_bytes,
+                    COUNT(*)::INT AS used_file_count
+                FROM files f
+                JOIN file_versions fv
+                    ON fv.file_id = f.file_id
+                WHERE f.user_id = $1
+            ) t
+            WHERE uq.user_id = $1
             RETURNING
-                used_storage_bytes,
-                used_file_count
+                uq.used_storage_bytes,
+                uq.used_file_count
             "#,
             &[&user_id],
         )
