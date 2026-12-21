@@ -134,11 +134,19 @@ pub async fn get_root_folders(db_pool: &PgPool, user_id: &Uuid, limit: i64, offs
 pub async fn create_new_folder(db_pool: &PgPool, user_id: &Uuid, parent_folder_id: Option<Uuid>, folder_name: &str, folder_info: &serde_json::Value) -> Result<(), AppError> {
     let client = db_pool.get().await?;
 
-    client
+    let created_count = client
         .execute(
             r#"
             INSERT INTO folders (user_id, parent_folder_id, folder_id, folder_name, folder_info)
-            VALUES ($1, $2, $3, $4, $5)
+            SELECT $1::UUID, $2::UUID, $3::UUID, $4::VARCHAR, $5::JSONB
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM folders
+                WHERE user_id = $1::UUID
+                  AND parent_folder_id IS NOT DISTINCT FROM $2::UUID -- NULL parent is the root
+                  AND folder_name = $4::VARCHAR
+                  AND deleted_at IS NULL
+            )
             "#,
         &[
             &user_id,
@@ -149,6 +157,10 @@ pub async fn create_new_folder(db_pool: &PgPool, user_id: &Uuid, parent_folder_i
         ],
     )
     .await?;
+
+    if created_count == 0 {
+        return Err(AppError::BadRequest("A folder with this name already exists here".into()));
+    }
 
     Ok(())
 }

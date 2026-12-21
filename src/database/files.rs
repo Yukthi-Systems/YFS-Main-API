@@ -392,3 +392,27 @@ pub async fn delete_file_versions(db_pool: &PgPool, file_id: &Uuid, file_version
 
     Ok((row.get("total_deleted_size"), row.get("total_deleted_count")))
 }
+
+
+/// Deletes a file whose upload never finished, returns false if the file has versions or does not exist
+pub async fn delete_file_without_versions(db_pool: &PgPool, owner_id: &Uuid, file_id: &Uuid) -> Result<bool, AppError> {
+    let client = db_pool.get().await?;
+
+    let deleted_count = client
+        .execute(
+            r#"
+            DELETE FROM files f
+            WHERE f.file_id = $1
+              AND f.user_id = $2
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM file_versions fv
+                  WHERE fv.file_id = f.file_id
+              )
+            "#,
+            &[file_id, owner_id],
+        )
+        .await?;
+
+    Ok(deleted_count > 0)
+}

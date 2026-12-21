@@ -1,5 +1,5 @@
 use crate::database::folders::{mark_folders_and_files_as_deleted, get_files_in_folder, get_subfolders_in_folder, delete_folder_if_empty};
-use crate::database::files::{get_file_version_details, delete_file_versions};
+use crate::database::files::{get_file_version_details, delete_file_versions, delete_file_without_versions};
 use crate::models::files::FileVersionInfo;
 use super::storage_api::delete_paths_from_server;
 use crate::database::user::update_quota;
@@ -64,6 +64,10 @@ pub async fn delete_file_and_versions(db_pool: &PgPool, owner_id: Uuid, file_id:
     // Get the file version details for the given file ID and owner ID
     let file_info = get_file_version_details(&db_pool, &owner_id, &file_id).await?;
     if file_info.is_empty() {
+        // The upload never finished, so there is nothing in storage or quota to clean up
+        if delete_file_without_versions(&db_pool, &owner_id, &file_id).await? {
+            return Ok(());
+        }
         return Err(AppError::BadRequest("File not found".into()));
     }
 
