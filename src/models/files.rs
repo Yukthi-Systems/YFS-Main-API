@@ -236,7 +236,9 @@ impl FileOpsRequest {
         }
 
         // If its download / delete / replace, check if the requested version exists in the file info
-        if operation_type.is_download() || operation_type.is_delete() {
+        // A file whose upload never finished has no versions, it can still be deleted
+        let is_unfinished_delete = operation_type.is_delete() && file_info.available_versions.is_empty();
+        if (operation_type.is_download() || operation_type.is_delete()) && !is_unfinished_delete {
             if !file_info.available_versions.contains(&self.file_version) {
                 return Err(AppError::BadRequest("Requested file version is not available".into()));
             }

@@ -1,5 +1,6 @@
 use actix_web::{http::StatusCode, HttpResponse, ResponseError};
 use deadpool_postgres::PoolError;
+use tokio_postgres::error::SqlState;
 use redis::RedisError;
 use serde::Serialize;
 use std::fmt;
@@ -79,6 +80,14 @@ impl From<PoolError> for AppError {
 
 impl From<tokio_postgres::Error> for AppError {
     fn from(e: tokio_postgres::Error) -> Self {
+       //check duplcate names
+        if e.code() == Some(&SqlState::UNIQUE_VIOLATION) {
+            match e.as_db_error().and_then(|db_err| db_err.table()) {
+                Some("folders") => return AppError::BadRequest("A folder with this name already exists here".into()),
+                Some("files") => return AppError::BadRequest("A file with this name already exists here".into()),
+                _ => {}
+            }
+        }
         AppError::Pg(e)
     }
 }
